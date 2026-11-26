@@ -1114,6 +1114,53 @@ public class ZaakService {
         return zaak;
     }
 
+    public ZdsZaak getZaakStatusByIdentificatie(String zaakidentificatie) {
+        log.debug("getZaakStatusByIdentificatie:" + zaakidentificatie);
+        var zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
+        if (zgwZaak == null) {
+            throw new ConverterException("Zaak not found for identification: '" + zaakidentificatie + "'");
+        }
+        var zgwZaakType = this.zgwClient.getZaakTypeByZaak(zgwZaak);
+
+        //ZdsZaak zaak = new ZdsZaak();
+        ZdsZaak zaak = this.modelMapper.map(zgwZaak, ZdsZaak.class);
+
+
+        var zdsStatussen = new ArrayList<ZdsHeeft>();
+        for (ZgwStatus zgwStatus : this.zgwClient.getStatussenByZaakUrl(zgwZaak.url)) {
+            ZgwStatusType zgwStatusType = this.zgwClient.getStatusTypeByUrl(zgwStatus.statustype);
+
+            // ZdsHeeft zdsHeeft = modelMapper.map(zgwStatus, ZdsHeeft.class);
+            ZdsHeeft zdsHeeft = new ZdsHeeft();
+            zdsHeeft.setEntiteittype("ZAKSTT");
+            zdsHeeft.setIndicatieLaatsteStatus(Boolean.valueOf(zgwStatusType.isEindstatus) ? "J" : "N");
+
+            zdsHeeft.gerelateerde = this.modelMapper.map(zgwStatus, ZdsGerelateerde.class);
+            zdsHeeft.gerelateerde.setEntiteittype("STT");
+
+            zdsHeeft.gerelateerde.zktCode = zgwZaakType.identificatie;
+            zdsHeeft.gerelateerde.zktOmschrijving = zgwZaakType.omschrijving;
+            zdsHeeft.gerelateerde.omschrijving = zgwStatus.statustoelichting;
+            zdsHeeft.setDatumStatusGezet(ModelMapperConfig.convertZgwDateTimeToStufDateTime(zgwStatus.datumStatusGezet));
+            zdsHeeft.setToelichting(zgwStatus.statustoelichting);
+
+            zdsStatussen.add(zdsHeeft);
+        }
+
+        //Retain only the status with the latest status date.
+        var laatsteStatus = zdsStatussen.stream()
+            .max(Comparator.comparing(ZdsHeeft::getDatumStatusGezet,
+                Comparator.nullsFirst(Comparator.naturalOrder())));
+        zdsStatussen.clear();
+        laatsteStatus.ifPresent(zdsStatussen::add);
+
+        //New ZdsZaak with only the status information, no other details
+        zaak = (ZdsZaak) new ZdsZaak().setIdentificatie(zaakidentificatie);
+        zaak.heeft = zdsStatussen;
+        return zaak;
+    }
+
+
     private ZgwZaakType getZaakTypeByUrl(String url) {
         var zaakype = this.zgwClient.getZaakTypes(null).stream().filter(zgwZaakType -> zgwZaakType.url.equalsIgnoreCase(url)).findFirst().orElse(null);
         if(zaakype == null) {

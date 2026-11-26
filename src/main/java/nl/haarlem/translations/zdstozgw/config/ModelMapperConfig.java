@@ -433,7 +433,7 @@ public class ModelMapperConfig {
             log.debug("convertZgwDateTimeToStufDateTime substractedoffset:\t" + gmtDate.toString());
             OffsetDateTime cetDate = gmtDate.toOffsetDateTime();
             log.debug("convertZgwDateTimeToStufDateTime to cet timezone:\t" + cetDate.toString());
-            DateTimeFormatter stufFormatter = DateTimeFormatter.ofPattern("yyyyMMdd");
+            DateTimeFormatter stufFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
             return gmtDate.format(stufFormatter);
         } catch (Exception e) {
             log.warn("error parsing the string:" + zgwDateTime, e);
