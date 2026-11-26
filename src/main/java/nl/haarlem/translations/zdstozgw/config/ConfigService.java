@@ -54,11 +54,13 @@ public class ConfigService {
         try (InputStream configStream = cpr.getInputStream()) {
             BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(configStream));
             config = bufferedReader.lines().collect(Collectors.joining());
+            log.info("ConfigService loaded config from classpath: " + config);
         } catch (Exception ex) {
             log.info("No config found on classpath");
         }
         if (config.equals("")) {
             config = Files.readString(Path.of(configPath));
+            log.debug("No config found on classpath, loading from file: {} {}", configPath, config);
         }
 
         Gson gson = new Gson();
