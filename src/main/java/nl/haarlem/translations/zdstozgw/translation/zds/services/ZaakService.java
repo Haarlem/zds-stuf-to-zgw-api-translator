@@ -1122,15 +1122,10 @@ public class ZaakService {
         }
         var zgwZaakType = this.zgwClient.getZaakTypeByZaak(zgwZaak);
 
-        //ZdsZaak zaak = new ZdsZaak();
-        ZdsZaak zaak = this.modelMapper.map(zgwZaak, ZdsZaak.class);
-
-
         var zdsStatussen = new ArrayList<ZdsHeeft>();
         for (ZgwStatus zgwStatus : this.zgwClient.getStatussenByZaakUrl(zgwZaak.url)) {
             ZgwStatusType zgwStatusType = this.zgwClient.getStatusTypeByUrl(zgwStatus.statustype);
 
-            // ZdsHeeft zdsHeeft = modelMapper.map(zgwStatus, ZdsHeeft.class);
             ZdsHeeft zdsHeeft = new ZdsHeeft();
             zdsHeeft.setEntiteittype("ZAKSTT");
             zdsHeeft.setIndicatieLaatsteStatus(Boolean.valueOf(zgwStatusType.isEindstatus) ? "J" : "N");
@@ -1155,7 +1150,7 @@ public class ZaakService {
         laatsteStatus.ifPresent(zdsStatussen::add);
 
         //New ZdsZaak with only the status information, no other details
-        zaak = (ZdsZaak) new ZdsZaak().setIdentificatie(zaakidentificatie);
+        var zaak = (ZdsZaak) new ZdsZaak().setIdentificatie(zaakidentificatie);
         zaak.heeft = zdsStatussen;
         return zaak;
     }

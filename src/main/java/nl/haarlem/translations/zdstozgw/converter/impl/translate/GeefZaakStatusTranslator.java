@@ -57,25 +57,9 @@ public class GeefZaakStatusTranslator extends Converter {
 			this.getSession().setFunctie("GeefZaakStatus-ZaakId");
 			this.getSession().setKenmerk("zaakidentificatie:" + zdsZakLv01.gelijk.identificatie);
 
-			zdsResponse.antwoord.zaak
-					.add(this.getZaakService().getZaakStatusByIdentificatie(zdsZakLv01.gelijk.identificatie));;
-		} else if (zdsZakLv01.gelijk != null && zdsZakLv01.gelijk.heeftAlsInitiator != null
-				&& zdsZakLv01.gelijk.heeftAlsInitiator.gerelateerde != null
-				&& zdsZakLv01.gelijk.heeftAlsInitiator.gerelateerde.identificatie != null) {
-			var gerelateerdeidentificatie = zdsZakLv01.gelijk.heeftAlsInitiator.gerelateerde.identificatie;
-			if (!gerelateerdeidentificatie.startsWith("11")) {
-				throw new ConverterException("gerelateerdeidentificatie: '" + gerelateerdeidentificatie
-						+ "' moet beginnen met '11' gevolgd door het bsnnummer");
-			}
-			var bsn = gerelateerdeidentificatie.substring(2);
-
-			this.getSession().setFunctie("GeefZaakDetails-Bsn");
-			this.getSession().setKenmerk("bsn:" + bsn);
-
-			zdsResponse.antwoord.zaak = this.getZaakService()
-					.getZaakDetailsByBsn(gerelateerdeidentificatie.substring(2));
+			zdsResponse.antwoord.zaak.add(this.getZaakService().getZaakStatusByIdentificatie(zdsZakLv01.gelijk.identificatie));
 		} else {
-			throw new ConverterException("Niet ondersteunde vraag binnengekregen");
+			throw new ConverterException("Zaakidentificatie is niet opgegeven in het request");
 		}
 		var response = XmlUtils.getSOAPMessageFromObject(zdsResponse);
 		return new ResponseEntity<>(response, HttpStatus.OK);
