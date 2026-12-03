@@ -20,6 +20,7 @@ import java.net.URLConnection;
 import java.text.SimpleDateFormat;
 import java.time.ZonedDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import nl.haarlem.translations.zdstozgw.translation.zgw.model.*;
 
@@ -752,29 +753,117 @@ public class ZaakService {
             var zgwObjectInformatieObjecten = this.zgwClient.getObjectInformatieObjectByObject(zgwZaak.url);
             debugWarning("Retrieved ObjectInformatieObjecten to fill the cache on the (CMIS-)DRC (call not needed for ZdsToZgw)");
         }
+
+        var documenten = getDocumenten(zgwZaakInformatieObjecten);
+
         for (ZgwZaakInformatieObject zgwZaakInformatieObject : zgwZaakInformatieObjecten) {
-            ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject = this.zgwClient
-                .getZaakDocumentByUrl(zgwZaakInformatieObject.informatieobject);
-            if (zgwEnkelvoudigInformatieObject == null || zgwEnkelvoudigInformatieObject.informatieobjecttype == null) {
+            Optional<ZgwEnkelvoudigInformatieObject> zgwEnkelvoudigInformatieObject = documenten.
+                stream().
+                filter(x -> x.getUid().equals(extractUuid(zgwZaakInformatieObject.informatieobject)))
+                .findFirst();
+
+            if (!zgwEnkelvoudigInformatieObject.isPresent()  || zgwEnkelvoudigInformatieObject.get().informatieobjecttype == null) {
                 throw new ConverterException("could not get the zaakdocument: "
                     + zgwZaakInformatieObject.informatieobject + " for zaak:" + zaakidentificatie);
+            } else {
+                ZgwInformatieObjectType documenttype = zgwEnkelvoudigInformatieObject.get()._expand.informatieobjecttype;
+
+                if (documenttype == null) {
+                    throw new ConverterException("getZgwInformatieObjectType #"
+                        + zgwEnkelvoudigInformatieObject.get().informatieobjecttype + " could not be found");
+                }
+                ZdsZaakDocument zdsZaakDocument = this.modelMapper.map(zgwEnkelvoudigInformatieObject.get(),
+                    ZdsZaakDocument.class);
+                zdsZaakDocument.omschrijving = documenttype.omschrijving;
+                zdsZaakDocument.formaat = zgwEnkelvoudigInformatieObject.get().bestandsnaam
+                    .substring(zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf("."));
+                ZdsHeeftRelevant heeftRelevant = this.modelMapper.map(zgwZaakInformatieObject, ZdsHeeftRelevant.class);
+                heeftRelevant.gerelateerde = zdsZaakDocument;
+                relevanteDocumenten.add(heeftRelevant);
             }
-            ZgwInformatieObjectType documenttype = this.zgwClient
-                .getZgwInformatieObjectTypeByUrl(zgwEnkelvoudigInformatieObject.informatieobjecttype);
-            if (documenttype == null) {
-                throw new ConverterException("getZgwInformatieObjectType #"
-                    + zgwEnkelvoudigInformatieObject.informatieobjecttype + " could not be found");
-            }
-            ZdsZaakDocument zdsZaakDocument = this.modelMapper.map(zgwEnkelvoudigInformatieObject,
-                ZdsZaakDocument.class);
-            zdsZaakDocument.omschrijving = documenttype.omschrijving;
-            ZdsHeeftRelevant heeftRelevant = this.modelMapper.map(zgwZaakInformatieObject, ZdsHeeftRelevant.class);
-            heeftRelevant.gerelateerde = zdsZaakDocument;
-            relevanteDocumenten.add(heeftRelevant);
 
         }
         return relevanteDocumenten;
     }
+
+    /**
+     * Haalt de documenten op die gekoppeld zijn aan de opgegeven
+     * zaakinformatieobjecten.
+     * <p>
+     * De informatieobject-URL's uit de zaakinformatieobjecten worden eerst
+     * omgezet naar UUID's. Vervolgens worden de bijbehorende documenten
+     * opgehaald via de ZGW-client. Voor ieder opgehaald document wordt de
+     * UUID uit de document-URL geëxtraheerd en opgeslagen in het {@code uid}
+     * veld.
+     *
+     * @param zgwZaakInformatieObjecten de zaakinformatieobjecten waarvan de
+     *                                  gekoppelde documenten moeten worden opgehaald
+     * @return een lijst met opgehaalde documenten inclusief geëxtraheerde UUID's
+     */
+    private List<ZgwEnkelvoudigInformatieObject> getDocumenten(
+        List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+
+        ZgwEnkelvoudigInformatieObjectZoek zoek = new ZgwEnkelvoudigInformatieObjectZoek();
+        zoek.uuidIn = getZaakDocumentUuids(zgwZaakInformatieObjecten);
+
+        var documenten = this.zgwClient.getZgwEnkelvoudigInformatieObjectenByUuids(zoek);
+        documenten.stream()
+            .map(zgwEnkelvoudigInformatieObject ->
+                zgwEnkelvoudigInformatieObject.uid =
+                    extractUuid(zgwEnkelvoudigInformatieObject.url))
+            .collect(Collectors.toList());
+
+        return documenten;
+    }
+
+    /**
+     * Extraheert de document-UUID's uit een lijst van zaakinformatieobjecten.
+     * <p>
+     * Voor ieder zaakinformatieobject wordt de informatieobject-URL opgehaald
+     * en de UUID uit het laatste padsegment van de URL geëxtraheerd.
+     *
+     * @param zgwZaakInformatieObjecten de zaakinformatieobjecten waaruit de
+     *                                  document-UUID's worden gehaald
+     * @return een lijst met document-UUID's
+     */
+    private List<String> getZaakDocumentUuids(
+        List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+
+        return zgwZaakInformatieObjecten.stream()
+            .map(ZgwZaakInformatieObject::getInformatieobject)
+            .map(this::extractUuid)
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * Extraheert de UUID uit een URL of pad-achtige waarde.
+     * <p>
+     * Wanneer de invoer een slash ({@code /}) bevat, wordt het gedeelte na de
+     * laatste slash geretourneerd. Indien de invoer {@code null}, leeg of
+     * uitsluitend witruimte bevat, wordt de oorspronkelijke waarde
+     * geretourneerd.
+     *
+     * <pre>
+     * extractUuid("https://api.example.nl/documenten/1234")
+     *     -> "1234"
+     *
+     * extractUuid("1234")
+     *     -> "1234"
+     * </pre>
+     *
+     * @param value de URL of waarde waaruit de UUID moet worden geëxtraheerd
+     * @return de geëxtraheerde UUID of de oorspronkelijke waarde indien geen
+     *         extractie mogelijk is
+     */
+    private String extractUuid(String value) {
+        if (value == null || value.isBlank()) {
+            return value;
+        }
+
+        int lastSlash = value.lastIndexOf('/');
+        return lastSlash >= 0 ? value.substring(lastSlash + 1) : value;
+    }
+
 
     public ZgwEnkelvoudigInformatieObject voegZaakDocumentToe(String rsin, ZdsZaakDocumentInhoud zdsInformatieObject) {
         log.debug("voegZaakDocumentToe:" + zdsInformatieObject.identificatie);

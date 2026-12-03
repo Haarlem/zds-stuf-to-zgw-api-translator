@@ -450,6 +450,47 @@ public class ZGWClient {
 		return result;
 	}
 
+    /**
+     * Zoekt en retourneert documenten op basis van een verzameling UUID's.
+     * <p>
+     * Deze methode roept de ZGW Documenten API aan via het {@code _zoek}
+     * endpoint. De opgegeven zoekcriteria worden als JSON verstuurd in een
+     * HTTP POST-verzoek. De ontvangen JSON-respons wordt vervolgens
+     * gedeserialiseerd naar een {@code QueryResult} met
+     * {@code ZgwEnkelvoudigInformatieObject} instanties.
+     * </p>
+     *
+     * <p>
+     * De zoekcriteria bevatten doorgaans een lijst van document-UUID's
+     * ({@code uuidIn}), waardoor alleen de documenten met deze UUID's worden
+     * opgehaald.
+     * </p>
+     *
+     * @param zoek het zoekobject met de criteria voor het ophalen van
+     *             enkelvoudige informatieobjecten
+     * @return een lijst met gevonden {@link ZgwEnkelvoudigInformatieObject}
+     *         instanties; een lege lijst wanneer geen documenten worden gevonden
+     * @throws RuntimeException wanneer de ZGW-service niet bereikbaar is of
+     *                          de respons niet succesvol verwerkt kan worden
+     */
+    public List<ZgwEnkelvoudigInformatieObject> getZgwEnkelvoudigInformatieObjectenByUuids(ZgwEnkelvoudigInformatieObjectZoek zoek) {
+
+        var url = this.baseUrl + this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject() + "/_zoek";
+
+        //TODO: Verwijder hardcoded URL zodra de Tezza DRC het _zoek endpoint correct ondersteunt.
+        url = this.baseUrl + "/openzaak/documenten/api/v1/enkelvoudiginformatieobjecten/_zoek";
+
+        Gson gson = new Gson();
+        String json = gson.toJson(zoek);
+        String response = this.post(url, json);
+        Type type = new TypeToken<QueryResult<ZgwEnkelvoudigInformatieObject>>() {
+        }.getType();
+        QueryResult<ZgwEnkelvoudigInformatieObject> queryResult = gson.fromJson(response, type);
+
+        return queryResult.getResults();
+    }
+
+
 	public List<ZgwStatusType> getStatusTypes(Map<String, String> parameters) {
 		var statusTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getStatustype(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwStatusType>>() {
