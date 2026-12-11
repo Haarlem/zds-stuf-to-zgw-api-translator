@@ -192,13 +192,15 @@
 
   <distributionManagement>
     <repository>
-      <id>openzaakbrug-nexus</id>
-      <name>OpenZaakBrug Nexus</name>
-      <url>https://nexus.frankframework.org/content/repositories/OpenZaakBrug</url>
-      <snapshots>
-        <enabled>true</enabled>
-      </snapshots>
+      <id>nexus.haarlem.nl</id>
+      <name>Nexus Staging Repo</name>
+      <url>https://nexus.haarlem.nl/repository/HLM_Releases/</url>
     </repository>
+    <snapshotRepository>
+      <id>nexus.haarlem.nl</id>
+      <name>Nexus Staging Repo</name>
+      <url>https://nexus.haarlem.nl/repository/HLM_Snapshots/</url>
+    </snapshotRepository>
   </distributionManagement>
 
   <profiles>
