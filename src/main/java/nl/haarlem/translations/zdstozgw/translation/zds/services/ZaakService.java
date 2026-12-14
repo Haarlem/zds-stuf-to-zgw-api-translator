@@ -22,6 +22,7 @@ import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import nl.haarlem.translations.zdstozgw.config.*;
 import nl.haarlem.translations.zdstozgw.translation.zgw.model.*;
 
 import org.apache.commons.lang.StringUtils;
@@ -32,8 +33,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import nl.haarlem.translations.zdstozgw.config.ConfigService;
-import nl.haarlem.translations.zdstozgw.config.ModelMapperConfig;
 import nl.haarlem.translations.zdstozgw.config.model.Organisatie;
 import nl.haarlem.translations.zdstozgw.config.model.ZgwRolOmschrijving;
 import nl.haarlem.translations.zdstozgw.converter.ConverterException;
@@ -72,7 +71,7 @@ public class ZaakService {
     public final ConfigService configService;
 
     @Autowired
-    public ZaakService(ZGWClient zgwClient, ModelMapper modelMapper, ConfigService configService) {
+    public ZaakService(ZGWClient zgwClient, ModelMapper modelMapper, ConfigService configService, ZGWProperties zgwProperties) {
         this.zgwClient = zgwClient;
         this.modelMapper = modelMapper;
         this.configService = configService;
@@ -738,7 +737,55 @@ public class ZaakService {
         log.error("Adding BetrekkingOp is not implemented for: {}",zdsRol.gerelateerde);
     }
 
-    public List<ZdsHeeftRelevant> geefLijstZaakdocumenten(String zaakidentificatie) {
+    public List<ZdsHeeftRelevant> geefLijstZaakdocumenten(String zaakidentificatie){
+        if(this.configService.getConfiguration().getUseZgwSearchForZaakdocumenten()) {
+            return geefLijstZaakdocumentenWith_zoek(zaakidentificatie);
+        }
+        else {
+            return geefLijstZaakdocumentenLegacy(zaakidentificatie);
+        }
+    }
+
+    private List<ZdsHeeftRelevant> geefLijstZaakdocumentenLegacy(String zaakidentificatie) {
+        log.debug("geefLijstZaakdocumenten:" + zaakidentificatie);
+        ZgwZaak zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
+
+        var relevanteDocumenten = new ArrayList<ZdsHeeftRelevant>();
+        if(zgwZaak == null) {
+            debugWarning("Zaak niet gevonden in ZGW: " + zaakidentificatie);
+            return relevanteDocumenten;
+        }
+        var zgwZaakInformatieObjecten = this.zgwClient.getZaakInformatieObjectenByZaak(zgwZaak.url);
+        if(this.zgwClient.additionalCallToRetrieveRelatedObjectInformatieObjectenForCaching && zgwZaakInformatieObjecten.size() > 0) {
+            // fill the cache in the drc if needed
+            var zgwObjectInformatieObjecten = this.zgwClient.getObjectInformatieObjectByObject(zgwZaak.url);
+            debugWarning("Retrieved ObjectInformatieObjecten to fill the cache on the (CMIS-)DRC (call not needed for ZdsToZgw)");
+        }
+        for (ZgwZaakInformatieObject zgwZaakInformatieObject : zgwZaakInformatieObjecten) {
+            ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject = this.zgwClient
+                .getZaakDocumentByUrl(zgwZaakInformatieObject.informatieobject);
+            if (zgwEnkelvoudigInformatieObject == null || zgwEnkelvoudigInformatieObject.informatieobjecttype == null) {
+                throw new ConverterException("could not get the zaakdocument: "
+                    + zgwZaakInformatieObject.informatieobject + " for zaak:" + zaakidentificatie);
+            }
+            ZgwInformatieObjectType documenttype = this.zgwClient
+                .getZgwInformatieObjectTypeByUrl(zgwEnkelvoudigInformatieObject.informatieobjecttype);
+            if (documenttype == null) {
+                throw new ConverterException("getZgwInformatieObjectType #"
+                    + zgwEnkelvoudigInformatieObject.informatieobjecttype + " could not be found");
+            }
+            ZdsZaakDocument zdsZaakDocument = this.modelMapper.map(zgwEnkelvoudigInformatieObject,
+                ZdsZaakDocument.class);
+            zdsZaakDocument.omschrijving = documenttype.omschrijving;
+            ZdsHeeftRelevant heeftRelevant = this.modelMapper.map(zgwZaakInformatieObject, ZdsHeeftRelevant.class);
+            heeftRelevant.gerelateerde = zdsZaakDocument;
+            relevanteDocumenten.add(heeftRelevant);
+
+        }
+        return relevanteDocumenten;
+    }
+
+    private List<ZdsHeeftRelevant> geefLijstZaakdocumentenWith_zoek(String zaakidentificatie) {
         log.debug("geefLijstZaakdocumenten:" + zaakidentificatie);
         ZgwZaak zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
 

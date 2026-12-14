@@ -1,4 +1,5 @@
 {
+	"useZgwSearchForZaakdocumenten": true,
 	"requestHandlerImplementation": "nl.haarlem.translations.zdstozgw.requesthandler.impl.LoggingRequestHandler",
 	"organisaties": [
 		{
@@ -41,8 +42,8 @@
 			"zaakType": "B9999",
 			"coalesceResultaat": "Onbekend"
 		}
-	],	
-	"translateVerblijfsadresForZaaktype": [],	
+	],
+	"translateVerblijfsadresForZaaktype": [],
 	"replication": {
 		"geefZaakdetails": {
 			"soapaction": "http://www.egem.nl/StUF/sector/zkn/0310/geefZaakdetails_Lv01",

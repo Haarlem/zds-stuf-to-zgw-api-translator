@@ -478,7 +478,7 @@ public class ZGWClient {
         var url = this.baseUrl + this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject() + "/_zoek";
 
         //TODO: Verwijder hardcoded URL zodra de Tezza DRC het _zoek endpoint correct ondersteunt.
-        url = this.baseUrl + "/openzaak/documenten/api/v1/enkelvoudiginformatieobjecten/_zoek";
+        //url = this.baseUrl + "/openzaak/documenten/api/v1/enkelvoudiginformatieobjecten/_zoek";
 
         Gson gson = new Gson();
         String json = gson.toJson(zoek);
