@@ -71,7 +71,7 @@ public class ZaakService {
     public final ConfigService configService;
 
     @Autowired
-    public ZaakService(ZGWClient zgwClient, ModelMapper modelMapper, ConfigService configService, ZGWProperties zgwProperties) {
+    public ZaakService(ZGWClient zgwClient, ModelMapper modelMapper, ConfigService configService) {
         this.zgwClient = zgwClient;
         this.modelMapper = modelMapper;
         this.configService = configService;
