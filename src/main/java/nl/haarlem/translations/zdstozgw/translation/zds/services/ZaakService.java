@@ -61,6 +61,8 @@ public class ZaakService {
 
     private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
     private static final Debugger debug = Debugger.getDebugger(MethodHandles.lookup().lookupClass());
+    private static final int DOCUMENT_UUID_BATCH_SIZE = 100;
+
 
     @Value("${nl.haarlem.translations.zdstozgw.updatezaakstatustimeoffset:0}")
     private Integer updateZaakStatusDateTimeOffset;
@@ -804,7 +806,7 @@ public class ZaakService {
         var documenten = getDocumenten(zgwZaakInformatieObjecten);
 
         for (ZgwZaakInformatieObject zgwZaakInformatieObject : zgwZaakInformatieObjecten) {
-            Optional<ZgwEnkelvoudigInformatieObject> zgwEnkelvoudigInformatieObject = documenten.
+             Optional<ZgwEnkelvoudigInformatieObject> zgwEnkelvoudigInformatieObject = documenten.
                 stream().
                 filter(x -> x.getUid().equals(extractUuid(zgwZaakInformatieObject.informatieobject)))
                 .findFirst();
@@ -822,8 +824,12 @@ public class ZaakService {
                 ZdsZaakDocument zdsZaakDocument = this.modelMapper.map(zgwEnkelvoudigInformatieObject.get(),
                     ZdsZaakDocument.class);
                 zdsZaakDocument.omschrijving = documenttype.omschrijving;
-                zdsZaakDocument.formaat = zgwEnkelvoudigInformatieObject.get().bestandsnaam
-                    .substring(zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf("."));
+                if (zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf(".") > 0) {
+                    zdsZaakDocument.formaat  = zgwEnkelvoudigInformatieObject.get().bestandsnaam
+                        .substring(zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf("."));
+                } else {
+                    zdsZaakDocument.formaat  = zgwEnkelvoudigInformatieObject.get().formaat;
+                }
                 ZdsHeeftRelevant heeftRelevant = this.modelMapper.map(zgwZaakInformatieObject, ZdsHeeftRelevant.class);
                 heeftRelevant.gerelateerde = zdsZaakDocument;
                 relevanteDocumenten.add(heeftRelevant);
@@ -847,19 +853,26 @@ public class ZaakService {
      *                                  gekoppelde documenten moeten worden opgehaald
      * @return een lijst met opgehaalde documenten inclusief geëxtraheerde UUID's
      */
-    private List<ZgwEnkelvoudigInformatieObject> getDocumenten(
-        List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+    private List<ZgwEnkelvoudigInformatieObject> getDocumenten(List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+        log.debug("Getting documents for {} zaakinformatieobjecten", zgwZaakInformatieObjecten.size());
+        List<String> documentUuids = getZaakDocumentUuids(zgwZaakInformatieObjecten);
+        List<ZgwEnkelvoudigInformatieObject> documenten = new ArrayList<>();
 
-        ZgwEnkelvoudigInformatieObjectZoek zoek = new ZgwEnkelvoudigInformatieObjectZoek();
-        zoek.uuidIn = getZaakDocumentUuids(zgwZaakInformatieObjecten);
+        //Get documents in batches to avoid hitting the limit of the ZGW API (max 100 uuids per returmed result page)
+        int batchStart = 0;
+        do {
+            int batchSize = Math.min(DOCUMENT_UUID_BATCH_SIZE, documentUuids.size() - batchStart);
+            int batchEnd = batchStart + batchSize;
 
-        var documenten = this.zgwClient.getZgwEnkelvoudigInformatieObjectenByUuids(zoek);
-        documenten.stream()
-            .map(zgwEnkelvoudigInformatieObject ->
-                zgwEnkelvoudigInformatieObject.uid =
-                    extractUuid(zgwEnkelvoudigInformatieObject.url))
-            .collect(Collectors.toList());
+            ZgwEnkelvoudigInformatieObjectZoek zoek = new ZgwEnkelvoudigInformatieObjectZoek();
+            zoek.uuidIn = documentUuids.subList(batchStart, batchEnd);
+            documenten.addAll(this.zgwClient.getZgwEnkelvoudigInformatieObjectenByUuids(zoek));
 
+            batchStart = batchEnd;
+        } while (batchStart < documentUuids.size());
+
+        documenten.forEach(document -> document.uid = extractUuid(document.url));
+        log.debug("Found {}  documents for {} zaakinformatieobjecten",documenten.size(), zgwZaakInformatieObjecten.size());
         return documenten;
     }
 
