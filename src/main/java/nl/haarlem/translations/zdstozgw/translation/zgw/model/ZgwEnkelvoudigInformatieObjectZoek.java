@@ -27,7 +27,7 @@ public class ZgwEnkelvoudigInformatieObjectZoek {
 
     @SerializedName("expand")
     @Expose
-    public List<String> expand = List.of("informatieobjecttype");
+    public String expand = "informatieobjecttype";
 }
 
 
