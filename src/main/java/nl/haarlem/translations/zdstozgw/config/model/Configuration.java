@@ -16,9 +16,9 @@
 /*
  * Copyright 2020-2021 The Open Zaakbrug Contributors
  *
- * Licensed under the EUPL, Version 1.2 or – as soon they will be approved by the 
+ * Licensed under the EUPL, Version 1.2 or – as soon they will be approved by the
  * European Commission - subsequent versions of the EUPL (the "Licence");
- * 
+ *
  * You may not use this work except in compliance with the Licence.
  * You may obtain a copy of the Licence at:
  *
@@ -46,16 +46,18 @@ public class Configuration {
 	@Expose
 	public ZgwRolOmschrijving zgwRolOmschrijving = null;
 	@Expose
-	public List<ZaaktypeMetCoalesceResultaat> beeindigZaakWanneerEinddatum = null;	
+	public List<ZaaktypeMetCoalesceResultaat> beeindigZaakWanneerEinddatum = null;
 	@Expose
-	public List<ZaaktypeMetCoalesceResultaat> einddatumEnResultaatWanneerLastStatus = null;	
+	public List<ZaaktypeMetCoalesceResultaat> einddatumEnResultaatWanneerLastStatus = null;
 	@Expose
 	public List<TranslateVerblijfsadresForZaaktype> translateVerblijfsadresForZaaktype = null;
 	@Expose
 	public Replication replication = null;
 	@Expose
 	public List<Translation> translations = null;
-	
+    @Expose
+    public Boolean useZgwSearchForZaakdocumenten = true;
+
 	public String getTranslationsString() {
 		String combinations = "";
 		for (Translation t : this.getTranslations()) {

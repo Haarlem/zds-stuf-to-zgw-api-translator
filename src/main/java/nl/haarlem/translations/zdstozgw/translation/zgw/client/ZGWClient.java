@@ -9,6 +9,8 @@ import java.net.URISyntaxException;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import nl.haarlem.translations.zdstozgw.config.ZGWProperties;
+
 import org.modelmapper.ModelMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,56 +39,20 @@ public class ZGWClient {
 	@Value("${openzaak.baseUrl}")
 	private @Getter String baseUrl;
 
-	@Value("${zgw.endpoint.roltype:/catalogi/api/v1/roltypen}")
-	private @Getter String endpointRolType;
-
-	@Value("${zgw.endpoint.rol:/zaken/api/v1/rollen}")
-	private @Getter String endpointRol;
-
-	@Value("${zgw.endpoint.zaaktype:/catalogi/api/v1/zaaktypen}")
-	private @Getter String endpointZaaktype;
-
-	@Value("${zgw.endpoint.status:/zaken/api/v1/statussen}")
-	private @Getter String endpointStatus;
-
-	@Value("${zgw.endpoint.resultaat:/zaken/api/v1/resultaten}")
-	private String endpointResultaat;
-
-	@Value("${zgw.endpoint.statustype:/catalogi/api/v1/statustypen}")
-	private @Getter String endpointStatustype;
-
-	@Value("${zgw.endpoint.resultaattype:/catalogi/api/v1/resultaattypen}")
-	private String endpointResultaattype;
-
-	@Value("${zgw.endpoint.zaakinformatieobject:/zaken/api/v1/zaakinformatieobjecten}")
-	private @Getter String endpointZaakinformatieobject;
-
-	@Value("${zgw.endpoint.enkelvoudiginformatieobject:/documenten/api/v1/enkelvoudiginformatieobjecten}")
-	private @Getter String endpointEnkelvoudiginformatieobject;
-
-	@Value("${zgw.endpoint.objectinformatieobject:/documenten/api/v1/objectinformatieobjecten}")
-	private @Getter String endpointObjectinformatieobject;
-
-	@Value("${zgw.endpoint.zaak:/zaken/api/v1/zaken}")
-	private @Getter String endpointZaak;
-
-	@Value("${zgw.endpoint.informatieobjecttype:/catalogi/api/v1/informatieobjecttypen}")
-	private @Getter String endpointInformatieobjecttype;
-
     @Value("${nl.haarlem.translations.zdstozgw.additional-call-to-retrieve-related-object-informatie-objecten-for-caching:true}")
     public Boolean additionalCallToRetrieveRelatedObjectInformatieObjectenForCaching;
 
 	public boolean caseCreationStatusOk = true;
 
-    @Value("${zgw.endpoint.zaakobject:/zaken/api/v1/zaakobjecten}")
-    private String endpointZaakObject;
+    private final ZGWProperties zgwProperties;
 
     private final ModelMapper modelMapper;
 
 	@Autowired
 	RestTemplateService restTemplateService;
 
-    public ZGWClient(ModelMapper modelMapper) {
+    public ZGWClient(ZGWProperties zgwProperties, ModelMapper modelMapper) {
+        this.zgwProperties = zgwProperties;
         this.modelMapper = modelMapper;
     }
 
@@ -338,7 +304,7 @@ public class ZGWClient {
 		}
 
 		var documentJson = get(
-				this.baseUrl + this.endpointEnkelvoudiginformatieobject + "?identificatie=" + identificatie, null);
+				this.baseUrl + this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject() + "?identificatie=" + identificatie, null);
 		Type type = new TypeToken<QueryResult<ZgwEnkelvoudigInformatieObject>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -352,7 +318,9 @@ public class ZGWClient {
 	}
 
 	public ZgwRolType getRolTypeByUrl(String url) {
-		var rolTypeJson = get(url, null);
+		url = replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getRoltype());
+
+        var rolTypeJson = get(url, null);
 		Gson gson = new Gson();
 		ZgwRolType result = gson.fromJson(rolTypeJson, ZgwRolType.class);
 		if(result == null) {
@@ -362,7 +330,7 @@ public class ZGWClient {
 	}
 
 	public ZgwZaak getZaakByUrl(String url) {
-		var zaakJson = get(url, null);
+		var zaakJson = get(replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getZaak()), null);
 		Gson gson = new Gson();
 		ZgwZaak result = gson.fromJson(zaakJson, ZgwZaak.class);
 		if(result == null) {
@@ -406,7 +374,7 @@ public class ZGWClient {
 
 	public ZgwZaak getZaak(Map<String, String> parameters) {
 		ZgwZaak result = null;
-		var zaakJson = get(this.baseUrl + this.endpointZaak, parameters);
+		var zaakJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getZaak(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwZaak>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -420,7 +388,7 @@ public class ZGWClient {
 	public ZgwZaak addZaak(ZgwZaak zgwZaak) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwZaak);
-		String response = this.post(this.baseUrl + this.endpointZaak, json);
+		String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getZaak(), json);
 		return gson.fromJson(response, ZgwZaak.class);
 	}
 
@@ -428,14 +396,14 @@ public class ZGWClient {
 	public void patchZaak(String zaakUuid, ZgwZaakPut zaak) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zaak);
-		this.patch(this.baseUrl + this.endpointZaak + "/" + zaakUuid, json);
+		this.patch(this.baseUrl + this.zgwProperties.getEndpoint().getZaak() + "/" + zaakUuid, json);
 	}
 	public ZgwRol addZgwRol(ZgwRol zgwRol) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwRol);
         String response = "";
         try {
-            response = this.post(this.baseUrl + this.endpointRol, json);
+            response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getRol(), json);
             zgwRol = gson.fromJson(response, ZgwRol.class);
         } catch (Exception e) {
             log.error("Error adding rol: " + json, e);
@@ -449,20 +417,20 @@ public class ZGWClient {
 			ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject) {
 		Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 		String json = gson.toJson(zgwEnkelvoudigInformatieObject);
-		String response = this.post(this.baseUrl + this.endpointEnkelvoudiginformatieobject, json);
+		String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject(), json);
 		return gson.fromJson(response, ZgwEnkelvoudigInformatieObject.class);
 	}
 
 	public ZgwZaakInformatieObject addDocumentToZaak(ZgwZaakInformatieObject zgwZaakInformatieObject) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwZaakInformatieObject);
-		String response = this.post(this.baseUrl + this.endpointZaakinformatieobject, json);
+		String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getZaakinformatieobject(), json);
 		return gson.fromJson(response, ZgwZaakInformatieObject.class);
 	}
 
 	public List<ZgwZaakInformatieObject> getZgwZaakInformatieObjects(Map<String, String> parameters) {
 		// Fetch EnkelvoudigInformatieObjects
-		var zaakInformatieObjectJson = get(this.baseUrl + this.endpointZaakinformatieobject, parameters);
+		var zaakInformatieObjectJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getZaakinformatieobject(), parameters);
 
 		Gson gson = new Gson();
 		Type documentList = new TypeToken<ArrayList<ZgwZaakInformatieObject>>() {
@@ -471,6 +439,8 @@ public class ZGWClient {
 	}
 
 	public ZgwEnkelvoudigInformatieObject getZaakDocumentByUrl(String url) {
+
+        url = replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject());
 		var zaakInformatieObjectJson = get(url, null);
 		Gson gson = new Gson();
 		var result = gson.fromJson(zaakInformatieObjectJson, ZgwEnkelvoudigInformatieObject.class);
@@ -480,8 +450,49 @@ public class ZGWClient {
 		return result;
 	}
 
+    /**
+     * Zoekt en retourneert documenten op basis van een verzameling UUID's.
+     * <p>
+     * Deze methode roept de ZGW Documenten API aan via het {@code _zoek}
+     * endpoint. De opgegeven zoekcriteria worden als JSON verstuurd in een
+     * HTTP POST-verzoek. De ontvangen JSON-respons wordt vervolgens
+     * gedeserialiseerd naar een {@code QueryResult} met
+     * {@code ZgwEnkelvoudigInformatieObject} instanties.
+     * </p>
+     *
+     * <p>
+     * De zoekcriteria bevatten doorgaans een lijst van document-UUID's
+     * ({@code uuidIn}), waardoor alleen de documenten met deze UUID's worden
+     * opgehaald.
+     * </p>
+     *
+     * @param zoek het zoekobject met de criteria voor het ophalen van
+     *             enkelvoudige informatieobjecten
+     * @return een lijst met gevonden {@link ZgwEnkelvoudigInformatieObject}
+     *         instanties; een lege lijst wanneer geen documenten worden gevonden
+     * @throws RuntimeException wanneer de ZGW-service niet bereikbaar is of
+     *                          de respons niet succesvol verwerkt kan worden
+     */
+    public List<ZgwEnkelvoudigInformatieObject> getZgwEnkelvoudigInformatieObjectenByUuids(ZgwEnkelvoudigInformatieObjectZoek zoek) {
+
+        var url = this.baseUrl + this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject() + "/_zoek";
+
+        //TODO: Verwijder hardcoded URL zodra de Tezza DRC het _zoek endpoint correct ondersteunt.
+        //url = this.baseUrl + "/openzaak/documenten/api/v1/enkelvoudiginformatieobjecten/_zoek";
+
+        Gson gson = new Gson();
+        String json = gson.toJson(zoek);
+        String response = this.post(url, json);
+        Type type = new TypeToken<QueryResult<ZgwEnkelvoudigInformatieObject>>() {
+        }.getType();
+        QueryResult<ZgwEnkelvoudigInformatieObject> queryResult = gson.fromJson(response, type);
+
+        return queryResult.getResults();
+    }
+
+
 	public List<ZgwStatusType> getStatusTypes(Map<String, String> parameters) {
-		var statusTypeJson = get(this.baseUrl + this.endpointStatustype, parameters);
+		var statusTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getStatustype(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwStatusType>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -493,7 +504,7 @@ public class ZGWClient {
 	}
 
 	public List<ZgwResultaatType> getResultaatTypes(Map<String, String> parameters) {
-		var restulaatTypeJson = get(this.baseUrl + this.endpointResultaattype, parameters);
+		var restulaatTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getResultaattype(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwResultaatType>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -505,7 +516,7 @@ public class ZGWClient {
 	}
 
 	public List<ZgwResultaat> getResultaten(Map<String, String> parameters) {
-		var restulaatJson = get(this.baseUrl + this.endpointResultaat, parameters);
+		var restulaatJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getResultaat(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwResultaat>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -518,7 +529,7 @@ public class ZGWClient {
 
 
 	public List<ZgwStatus> getStatussen(Map<String, String> parameters) {
-		var statusTypeJson = get(this.baseUrl + this.endpointStatus, parameters);
+		var statusTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getStatus(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwStatus>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -529,35 +540,37 @@ public class ZGWClient {
 		return queryResult.getResults();
 	}
 
-	public <T> T getResource(String url, Class<T> resourceType) {
-		Gson gson = new Gson();
-		String response = get(url, null);
-		return gson.fromJson(response, resourceType);
-	}
+    public ZgwStatusType getStatusTypeByUrl(String url) {
+        url = replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getStatustype());
+
+        Gson gson = new Gson();
+        String response = get(url, null);
+        return gson.fromJson(response, ZgwStatusType.class);
+    }
 
 	public ZgwStatus addZaakStatus(ZgwStatus zgwSatus) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwSatus);
-		String response = this.post(this.baseUrl + this.endpointStatus, json);
+		String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getStatus(), json);
 		return gson.fromJson(response, ZgwStatus.class);
 	}
 
     public ZgwZaakObject addZaakObject(ZgwZaak zgwZaak, ZgwZaakObject zgwZaakObject){
         Gson gson = new Gson();
         String json = gson.toJson(zgwZaakObject);
-        String response = this.post(this.baseUrl + this.endpointZaakObject, json);
+        String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getZaakobject(), json);
         return gson.fromJson(response,ZgwZaakObject.class);
     }
 
 	public ZgwResultaat addZaakResultaat(ZgwResultaat zgwResultaat) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwResultaat);
-		String response = this.post(this.baseUrl + this.endpointResultaat, json);
+		String response = this.post(this.baseUrl + this.zgwProperties.getEndpoint().getResultaat(), json);
 		return gson.fromJson(response, ZgwResultaat.class);
 	}
 
     public List<ZgwZaakObject> getZaakObjecten(Map<String, String> parameters) {
-        var zaakObjectenJson = get(this.baseUrl + this.endpointZaakObject, parameters);
+        var zaakObjectenJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getZaakobject(), parameters);
         Type type = new TypeToken<QueryResult<ZgwZaakObject>>() {
         }.getType();
         Gson gson = new Gson();
@@ -584,7 +597,7 @@ public class ZGWClient {
 
 
 	public List<ZgwZaakType> getZaakTypes(Map<String, String> parameters) {
-		var zaakTypeJson = get(this.baseUrl + this.endpointZaaktype, parameters);
+		var zaakTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getZaaktype(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwZaakType>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -596,7 +609,10 @@ public class ZGWClient {
 	}
 
 	public ZgwZaakType getZaakTypeByUrl(String url) {
-		var zaakTypeJson = get(url, null);
+
+        url = replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getZaaktype());
+
+        var zaakTypeJson = get(url, null);
 		Gson gson = new Gson();
 		ZgwZaakType result = gson.fromJson(zaakTypeJson, ZgwZaakType.class);
 		return result;
@@ -608,7 +624,7 @@ public class ZGWClient {
 	}
 
 	public List<ZgwRol> getRollen(Map<String, String> parameters) {
-		var zaakTypeJson = get(this.baseUrl + this.endpointRol, parameters);
+		var zaakTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getRol(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwRol>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -620,7 +636,7 @@ public class ZGWClient {
 	}
 
 	public List<ZgwRolType> getRolTypen(Map<String, String> parameters) {
-		var rolTypeJson = get(this.baseUrl + this.endpointRolType, parameters);
+		var rolTypeJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getRoltype(), parameters);
 		Type type = new TypeToken<QueryResult<ZgwRolType>>() {
 		}.getType();
 		Gson gson = new Gson();
@@ -644,44 +660,47 @@ public class ZGWClient {
 	public void updateZaak(String zaakUuid, ZgwZaakPut zaak) {
 		Gson gson = new Gson();
 		String json = gson.toJson(zaak);
-		this.put(this.baseUrl + this.endpointZaak + "/" + zaakUuid, json);
+		this.put(this.baseUrl + this.zgwProperties.getEndpoint().getZaak() + "/" + zaakUuid, json);
 	}
 
 	public void deleteRol(String uuid) {
 		if (uuid == null) {
 			throw new ConverterException("rol uuid may not be null");
 		}
-		delete(this.baseUrl + this.endpointRol + "/" + uuid);
+		delete(this.baseUrl + this.zgwProperties.getEndpoint().getRol() + "/" + uuid);
 	}
 
     public void deleteZaak(String uuid) {
         if (uuid == null) {
             throw new ConverterException("zaak uuid may not be null");
         }
-        delete(this.baseUrl + this.endpointZaak + "/" + uuid);
+        delete(this.baseUrl + this.zgwProperties.getEndpoint().getZaak() + "/" + uuid);
     }
 
     public void deleteZaakObject(ZgwZaakObject zgwZaakObject) {
         if (zgwZaakObject.getUrl() == null) {
             throw new ConverterException("zaakobject url may not be null");
         }
-        delete(zgwZaakObject.getUrl());
+        delete(replaceInternalUrlWithBaseUrl(zgwZaakObject.getUrl(), zgwProperties.getEndpoint().getZaakobject()));
     }
 
     public void updateZaakObject(ZgwZaakObject zgwZaakObject) {
         if (zgwZaakObject.getUrl() == null) {
             throw new ConverterException("zaakobject url may not be null");
         }
+
+        var url = replaceInternalUrlWithBaseUrl(zgwZaakObject.getUrl(), this.zgwProperties.getEndpoint().getZaakobject());
+
         Gson gson = new Gson();
         String json = gson.toJson(zgwZaakObject);
-        patch(zgwZaakObject.getUrl(), json);
+        patch(url, json);
     }
 
 	public void deleteZaakResultaat(String uuid) {
 		if (uuid == null) {
 			throw new ConverterException("zaakresultaat uuid may not be null");
 		}
-		delete(this.baseUrl + this.endpointResultaat + "/" + uuid);
+		delete(this.baseUrl + this.zgwProperties.getEndpoint().getResultaat() + "/" + uuid);
 	}
 
 	public List<ZgwZaakInformatieObject> getZaakInformatieObjectenByZaak(String zaakUrl) {
@@ -748,6 +767,8 @@ public class ZGWClient {
 		return null;
 	}
 
+
+
 	public ZgwStatusType getStatusTypeByZaakTypeAndOmschrijving(ZgwZaakType zaakType, String statusOmschrijving, String verwachteVolgnummer) {
 		Map<String, String> parameters = new HashMap();
 		parameters.put("zaaktype", zaakType.url);
@@ -794,7 +815,7 @@ public class ZGWClient {
 	}
 
 	private ZgwResultaatType getResultaatTypeByUrl(String url) {
-		var resultaatTypeJson = get(url, null);
+		var resultaatTypeJson = get(replaceInternalUrlWithBaseUrl(url, zgwProperties.getEndpoint().getResultaattype()), null);
 		Gson gson = new Gson();
 		ZgwResultaatType result = gson.fromJson(resultaatTypeJson, ZgwResultaatType.class);
 		if(result == null) {
@@ -887,28 +908,39 @@ public class ZGWClient {
 	}
 
 	public ZgwInformatieObjectType getZgwInformatieObjectTypeByUrl(String url) {
-		var documentType = get(url, null);
+		url = replaceInternalUrlWithBaseUrl(url, this.zgwProperties.getEndpoint().getInformatieobjecttype());
+
+        log.debug("getZgwInformatieObjectTypeByUrl: " + url);
+
+        var documentType = get(url, null);
 		Gson gson = new Gson();
 		ZgwInformatieObjectType result = gson.fromJson(documentType, ZgwInformatieObjectType.class);
 		return result;
 	}
 
 	public ZgwLock getZgwInformatieObjectLock(ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject) {
-		var lock = post(zgwEnkelvoudigInformatieObject.url + "/lock", null);
+        zgwEnkelvoudigInformatieObject.url =replaceInternalUrlWithBaseUrl(zgwEnkelvoudigInformatieObject.url, this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject());
+
+        log.debug("Lock file: {}",zgwEnkelvoudigInformatieObject.url + "/lock");
+
+        var lock = post(zgwEnkelvoudigInformatieObject.url + "/lock", null);
 		Gson gson = new Gson();
 		ZgwLock result = gson.fromJson(lock, ZgwLock.class);
 		return result;
 	}
 
 	public void getZgwInformatieObjectUnLock(ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject, ZgwLock zgwLock) {
-			Gson gson = new Gson();
+            zgwEnkelvoudigInformatieObject.url =replaceInternalUrlWithBaseUrl(zgwEnkelvoudigInformatieObject.url, this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject());
+
+            Gson gson = new Gson();
 			String json = gson.toJson(zgwLock);
-			var lock = post(zgwEnkelvoudigInformatieObject.url + "/unlock", json);
-			Object result = gson.fromJson(lock, Object.class);
-			return;
+            log.debug("Lock file: {}",zgwEnkelvoudigInformatieObject.url + "/unlock");
+			post(zgwEnkelvoudigInformatieObject.url + "/unlock", json);
 	}
 
 	public ZgwEnkelvoudigInformatieObject patchZaakDocument(ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject) {
+        zgwEnkelvoudigInformatieObject.url =replaceInternalUrlWithBaseUrl(zgwEnkelvoudigInformatieObject.url, this.zgwProperties.getEndpoint().getEnkelvoudiginformatieobject());
+
 		Gson gson = new Gson();
 		String json = gson.toJson(zgwEnkelvoudigInformatieObject);
 		String response = this.patch(zgwEnkelvoudigInformatieObject.url, json);
@@ -966,7 +998,7 @@ public class ZGWClient {
 
 	public List<ZgwObjectInformatieObject> getObjectInformatieObjectByObject(Map<String, String> parameters) {
 		// Fetch ObjectInformatieObject
-		var objectInformatieObjectJson = get(this.baseUrl + this.endpointObjectinformatieobject, parameters);
+		var objectInformatieObjectJson = get(this.baseUrl + this.zgwProperties.getEndpoint().getObjectinformatieobject(), parameters);
 
 		Gson gson = new Gson();
 		Type documentList = new TypeToken<ArrayList<ZgwObjectInformatieObject>>() {
@@ -979,4 +1011,15 @@ public class ZGWClient {
 		parameters.put("object", objecturl);
 		return this.getObjectInformatieObjectByObject(parameters);
 	}
+
+    private String replaceInternalUrlWithBaseUrl(String url, String endpoint) {
+        log.debug("replaceInternalUrlWithBaseUrl: " + url + " with baseurl: " + this.baseUrl + " and endpoint: " + endpoint);
+        var index = url.lastIndexOf("/");
+        if(zgwProperties.isReplaceInternalUrlsWithBaseurl()){
+            url = this.baseUrl + endpoint + url.substring(index);
+        }
+        log.debug("replaceInternalUrlWithBaseUrl result: " + url);
+        return url;
+    }
+
 }

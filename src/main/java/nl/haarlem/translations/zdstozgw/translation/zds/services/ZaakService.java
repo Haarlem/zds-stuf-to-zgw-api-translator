@@ -20,7 +20,9 @@ import java.net.URLConnection;
 import java.text.SimpleDateFormat;
 import java.time.ZonedDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
+import nl.haarlem.translations.zdstozgw.config.*;
 import nl.haarlem.translations.zdstozgw.translation.zgw.model.*;
 
 import org.apache.commons.lang.StringUtils;
@@ -31,8 +33,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import nl.haarlem.translations.zdstozgw.config.ConfigService;
-import nl.haarlem.translations.zdstozgw.config.ModelMapperConfig;
 import nl.haarlem.translations.zdstozgw.config.model.Organisatie;
 import nl.haarlem.translations.zdstozgw.config.model.ZgwRolOmschrijving;
 import nl.haarlem.translations.zdstozgw.converter.ConverterException;
@@ -61,6 +61,8 @@ public class ZaakService {
 
     private static final Logger log = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
     private static final Debugger debug = Debugger.getDebugger(MethodHandles.lookup().lookupClass());
+    private static final int DOCUMENT_UUID_BATCH_SIZE = 100;
+
 
     @Value("${nl.haarlem.translations.zdstozgw.updatezaakstatustimeoffset:0}")
     private Integer updateZaakStatusDateTimeOffset;
@@ -737,7 +739,16 @@ public class ZaakService {
         log.error("Adding BetrekkingOp is not implemented for: {}",zdsRol.gerelateerde);
     }
 
-    public List<ZdsHeeftRelevant> geefLijstZaakdocumenten(String zaakidentificatie) {
+    public List<ZdsHeeftRelevant> geefLijstZaakdocumenten(String zaakidentificatie){
+        if(this.configService.getConfiguration().getUseZgwSearchForZaakdocumenten()) {
+            return geefLijstZaakdocumentenWith_zoek(zaakidentificatie);
+        }
+        else {
+            return geefLijstZaakdocumentenLegacy(zaakidentificatie);
+        }
+    }
+
+    private List<ZdsHeeftRelevant> geefLijstZaakdocumentenLegacy(String zaakidentificatie) {
         log.debug("geefLijstZaakdocumenten:" + zaakidentificatie);
         ZgwZaak zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
 
@@ -776,6 +787,144 @@ public class ZaakService {
         return relevanteDocumenten;
     }
 
+    private List<ZdsHeeftRelevant> geefLijstZaakdocumentenWith_zoek(String zaakidentificatie) {
+        log.debug("geefLijstZaakdocumenten:" + zaakidentificatie);
+        ZgwZaak zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
+
+        var relevanteDocumenten = new ArrayList<ZdsHeeftRelevant>();
+        if(zgwZaak == null) {
+            debugWarning("Zaak niet gevonden in ZGW: " + zaakidentificatie);
+            return relevanteDocumenten;
+        }
+        var zgwZaakInformatieObjecten = this.zgwClient.getZaakInformatieObjectenByZaak(zgwZaak.url);
+        if(this.zgwClient.additionalCallToRetrieveRelatedObjectInformatieObjectenForCaching && zgwZaakInformatieObjecten.size() > 0) {
+            // fill the cache in the drc if needed
+            var zgwObjectInformatieObjecten = this.zgwClient.getObjectInformatieObjectByObject(zgwZaak.url);
+            debugWarning("Retrieved ObjectInformatieObjecten to fill the cache on the (CMIS-)DRC (call not needed for ZdsToZgw)");
+        }
+
+        var documenten = getDocumenten(zgwZaakInformatieObjecten);
+
+        for (ZgwZaakInformatieObject zgwZaakInformatieObject : zgwZaakInformatieObjecten) {
+             Optional<ZgwEnkelvoudigInformatieObject> zgwEnkelvoudigInformatieObject = documenten.
+                stream().
+                filter(x -> x.getUid().equals(extractUuid(zgwZaakInformatieObject.informatieobject)))
+                .findFirst();
+
+            if (!zgwEnkelvoudigInformatieObject.isPresent()  || zgwEnkelvoudigInformatieObject.get().informatieobjecttype == null) {
+                throw new ConverterException("could not get the zaakdocument: "
+                    + zgwZaakInformatieObject.informatieobject + " for zaak:" + zaakidentificatie);
+            } else {
+                ZgwInformatieObjectType documenttype = zgwEnkelvoudigInformatieObject.get()._expand.informatieobjecttype;
+
+                if (documenttype == null) {
+                    throw new ConverterException("getZgwInformatieObjectType #"
+                        + zgwEnkelvoudigInformatieObject.get().informatieobjecttype + " could not be found");
+                }
+                ZdsZaakDocument zdsZaakDocument = this.modelMapper.map(zgwEnkelvoudigInformatieObject.get(),
+                    ZdsZaakDocument.class);
+                zdsZaakDocument.omschrijving = documenttype.omschrijving;
+                if (zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf(".") > 0) {
+                    zdsZaakDocument.formaat  = zgwEnkelvoudigInformatieObject.get().bestandsnaam
+                        .substring(zgwEnkelvoudigInformatieObject.get().bestandsnaam.lastIndexOf("."));
+                } else {
+                    zdsZaakDocument.formaat  = zgwEnkelvoudigInformatieObject.get().formaat;
+                }
+                ZdsHeeftRelevant heeftRelevant = this.modelMapper.map(zgwZaakInformatieObject, ZdsHeeftRelevant.class);
+                heeftRelevant.gerelateerde = zdsZaakDocument;
+                relevanteDocumenten.add(heeftRelevant);
+            }
+
+        }
+        return relevanteDocumenten;
+    }
+
+    /**
+     * Haalt de documenten op die gekoppeld zijn aan de opgegeven
+     * zaakinformatieobjecten.
+     * <p>
+     * De informatieobject-URL's uit de zaakinformatieobjecten worden eerst
+     * omgezet naar UUID's. Vervolgens worden de bijbehorende documenten
+     * opgehaald via de ZGW-client. Voor ieder opgehaald document wordt de
+     * UUID uit de document-URL geëxtraheerd en opgeslagen in het {@code uid}
+     * veld.
+     *
+     * @param zgwZaakInformatieObjecten de zaakinformatieobjecten waarvan de
+     *                                  gekoppelde documenten moeten worden opgehaald
+     * @return een lijst met opgehaalde documenten inclusief geëxtraheerde UUID's
+     */
+    private List<ZgwEnkelvoudigInformatieObject> getDocumenten(List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+        log.debug("Getting documents for {} zaakinformatieobjecten", zgwZaakInformatieObjecten.size());
+        List<String> documentUuids = getZaakDocumentUuids(zgwZaakInformatieObjecten);
+        List<ZgwEnkelvoudigInformatieObject> documenten = new ArrayList<>();
+
+        //Get documents in batches to avoid hitting the limit of the ZGW API (max 100 uuids per returmed result page)
+        int batchStart = 0;
+        do {
+            int batchSize = Math.min(DOCUMENT_UUID_BATCH_SIZE, documentUuids.size() - batchStart);
+            int batchEnd = batchStart + batchSize;
+
+            ZgwEnkelvoudigInformatieObjectZoek zoek = new ZgwEnkelvoudigInformatieObjectZoek();
+            zoek.uuidIn = documentUuids.subList(batchStart, batchEnd);
+            documenten.addAll(this.zgwClient.getZgwEnkelvoudigInformatieObjectenByUuids(zoek));
+
+            batchStart = batchEnd;
+        } while (batchStart < documentUuids.size());
+
+        documenten.forEach(document -> document.uid = extractUuid(document.url));
+        log.debug("Found {}  documents for {} zaakinformatieobjecten",documenten.size(), zgwZaakInformatieObjecten.size());
+        return documenten;
+    }
+
+    /**
+     * Extraheert de document-UUID's uit een lijst van zaakinformatieobjecten.
+     * <p>
+     * Voor ieder zaakinformatieobject wordt de informatieobject-URL opgehaald
+     * en de UUID uit het laatste padsegment van de URL geëxtraheerd.
+     *
+     * @param zgwZaakInformatieObjecten de zaakinformatieobjecten waaruit de
+     *                                  document-UUID's worden gehaald
+     * @return een lijst met document-UUID's
+     */
+    private List<String> getZaakDocumentUuids(
+        List<ZgwZaakInformatieObject> zgwZaakInformatieObjecten) {
+
+        return zgwZaakInformatieObjecten.stream()
+            .map(ZgwZaakInformatieObject::getInformatieobject)
+            .map(this::extractUuid)
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * Extraheert de UUID uit een URL of pad-achtige waarde.
+     * <p>
+     * Wanneer de invoer een slash ({@code /}) bevat, wordt het gedeelte na de
+     * laatste slash geretourneerd. Indien de invoer {@code null}, leeg of
+     * uitsluitend witruimte bevat, wordt de oorspronkelijke waarde
+     * geretourneerd.
+     *
+     * <pre>
+     * extractUuid("https://api.example.nl/documenten/1234")
+     *     -> "1234"
+     *
+     * extractUuid("1234")
+     *     -> "1234"
+     * </pre>
+     *
+     * @param value de URL of waarde waaruit de UUID moet worden geëxtraheerd
+     * @return de geëxtraheerde UUID of de oorspronkelijke waarde indien geen
+     *         extractie mogelijk is
+     */
+    private String extractUuid(String value) {
+        if (value == null || value.isBlank()) {
+            return value;
+        }
+
+        int lastSlash = value.lastIndexOf('/');
+        return lastSlash >= 0 ? value.substring(lastSlash + 1) : value;
+    }
+
+
     public ZgwEnkelvoudigInformatieObject voegZaakDocumentToe(String rsin, ZdsZaakDocumentInhoud zdsInformatieObject) {
         log.debug("voegZaakDocumentToe:" + zdsInformatieObject.identificatie);
 
@@ -795,6 +944,7 @@ public class ZaakService {
         ZgwEnkelvoudigInformatieObject zgwEnkelvoudigInformatieObject = this.modelMapper.map(zdsInformatieObject, ZgwEnkelvoudigInformatieObject.class);
         zgwEnkelvoudigInformatieObject.informatieobjecttype = zgwInformatieObjectType.url;
         zgwEnkelvoudigInformatieObject.bronorganisatie = rsin;
+        zgwEnkelvoudigInformatieObject.bestandsomvang =  getFileSize(zgwEnkelvoudigInformatieObject.inhoud);
         // https://github.com/Sudwest-Fryslan/OpenZaakBrug/issues/54
         // 		Move code to the ModelMapperConfig.java
         if(zgwEnkelvoudigInformatieObject.verzenddatum != null && zgwEnkelvoudigInformatieObject.verzenddatum.length() == 0) {
@@ -820,8 +970,6 @@ public class ZaakService {
                     debugWarning("could not convert: '" + zgwEnkelvoudigInformatieObject.taal.toLowerCase()  + "', this will possible result in an error");
             }
         }
-
-        zgwEnkelvoudigInformatieObject.indicatieGebruiksrecht = "false";
 
         if(zgwEnkelvoudigInformatieObject.status != null) {
 			/*
@@ -1095,7 +1243,8 @@ public class ZaakService {
 
         var zdsStatussen = new ArrayList<ZdsHeeft>();
         for (ZgwStatus zgwStatus : this.zgwClient.getStatussenByZaakUrl(zgwZaak.url)) {
-            ZgwStatusType zgwStatusType = this.zgwClient.getResource(zgwStatus.statustype, ZgwStatusType.class);
+            ZgwStatusType zgwStatusType = this.zgwClient.getStatusTypeByUrl(zgwStatus.statustype);
+
             // ZdsHeeft zdsHeeft = modelMapper.map(zgwStatus, ZdsHeeft.class);
             ZdsHeeft zdsHeeft = new ZdsHeeft();
             zdsHeeft.setEntiteittype("ZAKSTT");
@@ -1113,6 +1262,48 @@ public class ZaakService {
         zaak.heeft = zdsStatussen;
         return zaak;
     }
+
+    public ZdsZaak getZaakStatusByIdentificatie(String zaakidentificatie) {
+        log.debug("getZaakStatusByIdentificatie:" + zaakidentificatie);
+        var zgwZaak = this.zgwClient.getZaakByIdentificatie(zaakidentificatie);
+        if (zgwZaak == null) {
+            throw new ConverterException("Zaak not found for identification: '" + zaakidentificatie + "'");
+        }
+        var zgwZaakType = this.zgwClient.getZaakTypeByZaak(zgwZaak);
+
+        var zdsStatussen = new ArrayList<ZdsHeeft>();
+        for (ZgwStatus zgwStatus : this.zgwClient.getStatussenByZaakUrl(zgwZaak.url)) {
+            ZgwStatusType zgwStatusType = this.zgwClient.getStatusTypeByUrl(zgwStatus.statustype);
+
+            ZdsHeeft zdsHeeft = new ZdsHeeft();
+            zdsHeeft.setEntiteittype("ZAKSTT");
+            zdsHeeft.setIndicatieLaatsteStatus(Boolean.valueOf(zgwStatusType.isEindstatus) ? "J" : "N");
+
+            zdsHeeft.gerelateerde = this.modelMapper.map(zgwStatus, ZdsGerelateerde.class);
+            zdsHeeft.gerelateerde.setEntiteittype("STT");
+
+            zdsHeeft.gerelateerde.zktCode = zgwZaakType.identificatie;
+            zdsHeeft.gerelateerde.zktOmschrijving = zgwZaakType.omschrijving;
+            zdsHeeft.gerelateerde.omschrijving = zgwStatus.statustoelichting;
+            zdsHeeft.setDatumStatusGezet(ModelMapperConfig.convertZgwDateTimeToStufDateTime(zgwStatus.datumStatusGezet));
+            zdsHeeft.setToelichting(zgwStatus.statustoelichting);
+
+            zdsStatussen.add(zdsHeeft);
+        }
+
+        //Retain only the status with the latest status date.
+        var laatsteStatus = zdsStatussen.stream()
+            .max(Comparator.comparing(ZdsHeeft::getDatumStatusGezet,
+                Comparator.nullsFirst(Comparator.naturalOrder())));
+        zdsStatussen.clear();
+        laatsteStatus.ifPresent(zdsStatussen::add);
+
+        //New ZdsZaak with only the status information, no other details
+        var zaak = (ZdsZaak) new ZdsZaak().setIdentificatie(zaakidentificatie);
+        zaak.heeft = zdsStatussen;
+        return zaak;
+    }
+
 
     private ZgwZaakType getZaakTypeByUrl(String url) {
         var zaakype = this.zgwClient.getZaakTypes(null).stream().filter(zgwZaakType -> zgwZaakType.url.equalsIgnoreCase(url)).findFirst().orElse(null);
@@ -1274,7 +1465,6 @@ public class ZaakService {
                     debugWarning("could not convert: '" + zgwWordtEnkelvoudigInformatieObject.taal.toLowerCase()  + "', this will possible result in an error");
             }
         }
-        zgwWordtEnkelvoudigInformatieObject.indicatieGebruiksrecht = "false";
         if(zgwWordtEnkelvoudigInformatieObject.status != null) {
 			/*
 			in_bewerking - (In bewerking) Aan het informatieobject wordt nog gewerkt.
