@@ -106,4 +106,10 @@ public class ZgwEnkelvoudigInformatieObject {
     @SerializedName("bestandsomvang")
     @Expose
     public Long bestandsomvang;
+
+    @SerializedName("_expand")
+    @Expose
+    public ZgwEnkelvoudigInformatieObjectExpand _expand;
+
+    public String uid;
 }
